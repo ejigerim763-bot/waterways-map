@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>西湖水陆联游：曲院风荷 → 断桥残雪（苏堤 · 三潭印月 · 湖心亭 · 白堤）</title>
+    <style>
+        :root {
+            --dot: clamp(11px, 0.78vw, 17px);
+            --dot-bd: clamp(2.5px, 0.17vw, 4px);
+            --panel-w: clamp(340px, 27vw, 495px);
+            --fs-h2: clamp(19px, 1.30vw, 26px);
+            --fs-body: clamp(13.5px, 0.95vw, 17.5px);
+            --fs-small: clamp(12px, 0.80vw, 14px);
+            --fs-li: clamp(13px, 0.88vw, 15.5px);
+            --pad-panel: clamp(18px, 1.35vw, 26px);
+        }
+        body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: 'Microsoft YaHei', sans-serif; }
+        #container {
+            width: 100%; height: 100%;
+            background: #dce8f2;      /* 瓦片未就绪时露出的是接近湖水的浅蓝，而不是刺眼白块 */
+            touch-action: none;        /* 双指手势交给地图，别让浏览器抢去缩放页面 */
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        #info-panel {
+            position: absolute; top: 76px; right: -110%;
+            width: 90%; max-width: 360px;
+            background: white; padding: var(--pad-panel); border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+            transition: right 0.35s cubic-bezier(0.25, 0.8, 0.25, 1);
+            z-index: 1000; max-height: 82vh; overflow-y: auto;
+            box-sizing: border-box;
+        }
+        #info-panel.show { right: 20px; }
+        #info-panel h2 { margin: 0 0 10px 0; font-size: var(--fs-h2); color: #1a1a1a; padding-right: 26px; line-height: 1.38; }
+        #info-panel p { color: #555; line-height: 1.68; font-size: var(--fs-body); margin: 0 0 4px 0; text-align: justify; }
+        .close-btn { position: absolute; top: 8px; right: 14px; cursor: pointer; font-size: calc(var(--fs-h2) * 1.15); color: #aaa; line-height: 1; }
+        .close-btn:hover { color: #666; }
+
+        #panel-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px 0; }
+        .badge { font-size: var(--fs-small); padding: 2px 10px; border-radius: 11px; color: #fff; letter-spacing: .5px; }
+        .badge.walk { background: #5b2c8f; }
+        .badge.boat { background: #2e86de; }
+        .badge.mix  { background: #16a085; }
+        .stat { font-size: var(--fs-small); color: #7a7a7a; }
+
+        #panel-stops { margin-top: 14px; border-top: 1px dashed #e6e6e6; padding-top: 12px; }
+        #panel-stops h3 { font-size: var(--fs-small); color: #9a9a9a; font-weight: normal; margin: 0 0 8px 0; letter-spacing: 1px; }
+        #panel-stops ol { margin: 0; padding-left: 1.4em; }
+        #panel-stops li { font-size: var(--fs-li); color: #444; line-height: 2; }
+        #panel-stops li em { font-style: normal; color: #b0b0b0; font-size: var(--fs-small); margin-left: 4px; }
+
+        .custom-dot {
+            width: var(--dot); height: var(--dot);
+            background-color: #ffffff;
+            border: var(--dot-bd) solid #5b2c8f;
+            border-radius: 50%;
+            box-shadow: 0 0 8px rgba(91, 44, 143, 0.5);
+            cursor: pointer;
+            transition: background-color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+            transform: translate(-50%, -50%);
+            z-index: 100;
+        }
+        .custom-dot:hover { box-shadow: 0 0 12px rgba(91, 44, 143, 1); background-color: #f8f8f8; }
+        .custom-dot.active { background-color: #5b2c8f; border-color: #ffffff; box-shadow: 0 0 15px rgba(91, 44, 143, 1); transform: translate(-50%, -50%) scale(1.2); }
+        .start-dot { border-color: #2ecc71; box-shadow: 0 0 8px rgba(46, 204, 113, 0.6); }
+        .start-dot.active { background-color: #2ecc71; }
+        .end-dot { border-color: #e74c3c; box-shadow: 0 0 8px rgba(231, 76, 60, 0.65); }
+        .end-dot.active { background-color: #e74c3c; }
+        .dock-dot { border-color: #3498db; box-shadow: 0 0 8px rgba(52, 152, 219, 0.6); }
+        .dock-dot.active { background-color: #3498db; }
+
+        /* ---------- 右上角路线下拉菜单 ---------- */
+        #route-menu { position: absolute; top: 16px; right: 16px; z-index: 1100; }
+        .menu-btn {
+            display: flex; align-items: center; gap: 10px;
+            background: #fff; border: none; border-radius: 12px;
+            padding: clamp(9px, 0.72vw, 13px) clamp(13px, 1.1vw, 19px);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.16);
+            font-family: inherit; font-size: var(--fs-body); font-weight: 600; color: #1a1a1a;
+            cursor: pointer; white-space: nowrap;
+            transition: color .18s ease, box-shadow .18s ease;
+        }
+        .menu-btn:hover { color: #5b2c8f; box-shadow: 0 8px 24px rgba(91,44,143,0.22); }
+        .caret {
+            width: 0; height: 0;
+            border-left: 5px solid transparent; border-right: 5px solid transparent;
+            border-top: 6px solid #999;
+            transition: transform .2s ease;
+        }
+        #route-menu.open .caret { transform: rotate(180deg); }
+        .menu-list {
+            position: absolute; right: 0; top: calc(100% + 8px);
+            min-width: 100%; width: max-content; max-width: 86vw;
+            background: #fff; border-radius: 12px;
+            box-shadow: 0 12px 32px rgba(0,0,0,0.18);
+            overflow: hidden; display: none;
+        }
+        #route-menu.open .menu-list { display: block; }
+        .menu-item { padding: clamp(9px, 0.7vw, 13px) clamp(13px, 1.1vw, 19px); cursor: pointer; border-bottom: 1px solid #f3f3f3; }
+        .menu-item:last-child { border-bottom: none; }
+        .menu-item:hover { background: #f7f4fb; }
+        .mi-name { display: block; font-size: var(--fs-body); color: #1a1a1a; }
+        .mi-sub { display: block; font-size: var(--fs-small); color: #9a9a9a; margin-top: 2px; }
+
+        #legend {
+            position: absolute; left: 16px; bottom: 16px; z-index: 900;
+            background: rgba(255,255,255,0.94);
+            border-radius: 10px; padding: clamp(8px, 0.7vw, 14px) clamp(11px, 1vw, 18px);
+            font-size: var(--fs-small); color: #444; line-height: 1.75;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+            pointer-events: none;
+        }
+        #legend .item { white-space: nowrap; }
+        #legend .swatch {
+            display: inline-block; width: clamp(16px, 1.3vw, 26px); height: 0;
+            border-top: clamp(3px, 0.28vw, 5px) solid; border-radius: 2px;
+            margin-right: 8px; vertical-align: middle;
+        }
+        #legend .land { border-top-color: #5b2c8f; }
+        #legend .water { border-top-color: #2e86de; border-top-style: dashed; }
+        #legend .total { color: #999; margin-top: 4px; }
+
+        @media screen and (min-width: 768px) {
+            #info-panel { width: var(--panel-w); max-width: none; top: 88px; right: calc(-1 * (var(--panel-w) + 60px)); border-radius: 14px; }
+            #info-panel.show { right: 30px; }
+            #legend { left: 24px; bottom: 24px; }
+        }
+
+        @media screen and (min-width: 768px) and (max-height: 720px) {
+            #info-panel { max-height: 86vh; }
+            #info-panel h2 { margin-bottom: 6px; }
+            #panel-stops li { line-height: 1.85; }
+        }
+    </style>
+
+    <script type="text/javascript">
+        window._AMapSecurityConfig = { securityJsCode: '20873d228dd3d17bc76c02f68bcc6424', }
+    </script>
+    <script src="https://webapi.amap.com/maps?v=2.0&key=04defec2a4c6a24bf966cf55003d0ec3"></script>
+</head>
+<body>
+    <div id="container"></div>
+
+    <div id="route-menu">
+        <button id="menu-btn" class="menu-btn" type="button" aria-haspopup="true" aria-expanded="false">
+            <span>西湖水陆联游</span><i class="caret"></i>
+        </button>
+        <div class="menu-list" id="menu-list">
+            <div class="menu-item" id="menu-item-main">
+                <span class="mi-name">西湖水陆联游</span>
+                <span class="mi-sub">曲院风荷 → 断桥残雪 · 约 6.8 公里</span>
+            </div>
+        </div>
+    </div>
+
+    <div id="info-panel">
+        <span class="close-btn" onclick="closePanel()">×</span>
+        <h2 id="panel-title">标题</h2>
+        <div id="panel-meta"></div>
+        <p id="panel-desc">描述内容...</p>
+        <div id="panel-stops"></div>
+    </div>
+
+    <div id="legend">
+        <div class="item"><span class="swatch land"></span>徒步路段</div>
+        <div class="item"><span class="swatch water"></span>乘船航段</div>
+        <div class="total">全程约 6.8 公里</div>
+    </div>
+
+    <script>
+        window.onload = function () { initMap(); };
+
+        /* ---------------- 基础配置 ---------------- */
+        var LAND_COLOR   = '#5b2c8f';   // 陆路：深紫实线
+        var WATER_COLOR  = '#2e86de';   // 水路：蓝色虚线
+        var ACTIVE_COLOR = '#e67e22';   // 选中高亮：橙
+
+        var map = null;
+        var lastClickTime = 0;
+        var segments = [];       // 三段可点击路线
+        var allMarkers = [];
+
+        /* ---------------- 景点节点（坐标取自高德 POI，路线穿过每一个点） ---------------- */
+        var locations = [
+            {
+                name: "曲院风荷（起点）",
+                position: [120.133082, 30.251458],
+                type: "start",
+                desc: "西湖十景之一，位于苏堤跨虹桥西北、杨公堤东侧，以夏日荷花与南宋酒坊旧景闻名。行程由此出园向西，经北山街到杨公堤口，再折向南。"
+            },
+            {
+                name: "苏堤春晓",
+                position: [120.138170, 30.243880],
+                type: "waypoint",
+                desc: "苏堤纵贯西湖南北，全长约 2.8 公里，六桥烟柳。春晨薄雾中桃花与垂柳相映，为西湖十景之首。压堤桥一带是取景最佳处。"
+            },
+            {
+                name: "花港观鱼码头（乘船处）",
+                position: [120.142682, 30.231871],
+                type: "dock",
+                desc: "苏堤南端、映波桥以南，与花港观鱼公园相邻。在此登船，行程由陆路转入水路，船行穿过西里湖前往三潭印月。"
+            },
+            {
+                name: "三潭印月（小瀛洲）",
+                position: [120.145369, 30.238845],
+                type: "waypoint",
+                desc: "西湖中最大的岛屿，呈“湖中有岛、岛中有湖”的田字形格局。岛南水面立三座石塔，月夜塔内点烛，水面映出多轮月影。游船上岛后沿环岛步道穿过景点，再从北侧码头继续乘船。"
+            },
+            {
+                name: "湖心亭",
+                position: [120.144490, 30.246180],
+                type: "waypoint",
+                desc: "西湖三岛中最早营建的一座，环岛皆水、岛上起亭，为中国四大名亭之一。从三潭印月乘船十分钟即到——这一段停靠是原图路线里漏掉的，现已补齐。上岛后穿岛而过，再从北侧码头上船。"
+            },
+            {
+                name: "中山公园码头（上岸点）",
+                position: [120.143012, 30.250286],
+                type: "dock",
+                desc: "位于孤山南麓，紧邻楼外楼与浙江省博物馆。由湖心亭乘船至此上岸，水路结束，转入孤山路。"
+            },
+            {
+                name: "平湖秋月",
+                position: [120.146107, 30.252266],
+                type: "waypoint",
+                desc: "西湖十景之一，白堤西端的临湖平台，视野极阔，是中秋赏月的首选之地。这里也是本次行程最后一个中途停靠点，由此一路东行直达断桥残雪。"
+            },
+            {
+                name: "断桥残雪（终点）",
+                position: [120.151363, 30.258164],
+                type: "end",
+                desc: "白堤东端，冬雪初霁时桥面雪融如断，故名“断桥残雪”。《白蛇传》中许仙与白娘子在此相会，行程至此收尾。"
+            }
+        ];
+
+        /* ================= 路线几何：每段首尾都落在景点圆点上 ================= */
+
+        /* 第一段（徒步）：曲院风荷 → 杨公堤 → 玉带桥 → 苏堤 → 花港码头 */
+        var walkPath1 = [
+            [120.133082, 30.251458],  // 曲院风荷（起点）
+            [120.133056, 30.251576],
+            [120.132982, 30.251727],
+            [120.132535, 30.251823],
+            [120.132435, 30.251849],
+            [120.132344, 30.251849],
+            [120.132339, 30.251966],
+            [120.132339, 30.252044],
+            [120.131944, 30.252027],
+            [120.131836, 30.252027],
+            [120.131649, 30.252075],
+            [120.131493, 30.252161],
+            [120.131406, 30.252300],
+            [120.130994, 30.252526],
+            [120.130443, 30.252756],
+            [120.130373, 30.252778],  // 向左：北山街 · 杨公堤口
+            [120.130395, 30.252717],
+            [120.130482, 30.252513],
+            [120.130799, 30.251832],  // 向下：转入杨公堤
+            [120.130846, 30.251602],
+            [120.130851, 30.251424],
+            [120.130812, 30.251068],
+            [120.130812, 30.250755],
+            [120.130859, 30.249375],
+            [120.130894, 30.249023],
+            [120.130764, 30.249015],
+            [120.130638, 30.249015],
+            [120.130634, 30.248759],
+            [120.130664, 30.248641],  // 杨公堤南行至曲院风荷西南角
+            [120.131011, 30.248689],  // 向右：穿曲院风荷折向东
+            [120.131198, 30.248702],
+            [120.131350, 30.248707],
+            [120.131424, 30.248681],
+            [120.131532, 30.248581],
+            [120.131597, 30.248468],
+            [120.131667, 30.248342],
+            [120.131806, 30.248207],
+            [120.131871, 30.248168],
+            [120.132036, 30.248142],
+            [120.132105, 30.248147],
+            [120.132283, 30.248168],
+            [120.132426, 30.248212],
+            [120.132539, 30.248038],
+            [120.133021, 30.247713],
+            [120.133129, 30.247639],
+            [120.133238, 30.247578],
+            [120.133351, 30.247574],
+            [120.133563, 30.247617],
+            [120.133655, 30.247639],
+            [120.133741, 30.247678],
+            [120.133832, 30.247704],
+            [120.134041, 30.247756],
+            [120.134414, 30.247773],
+            [120.134544, 30.247786],
+            [120.134918, 30.247830],
+            [120.135286, 30.247869],
+            [120.135881, 30.247951],  // 玉带桥
+            [120.136315, 30.248016],
+            [120.136758, 30.248073],  // 上苏堤
+            [120.136832, 30.247865],
+            [120.136858, 30.247778],
+            [120.136884, 30.247708],
+            [120.137014, 30.247326],
+            [120.137318, 30.246437],
+            [120.137400, 30.246202],
+            [120.137444, 30.246076],
+            [120.137687, 30.245365],
+            [120.137760, 30.245143],
+            [120.137852, 30.244874],
+            [120.138008, 30.244410],
+            [120.138034, 30.244327],
+            [120.138073, 30.244210],  // 压堤桥
+            [120.138170, 30.243880],  // 苏堤春晓
+            [120.138715, 30.242027],
+            [120.138811, 30.241719],
+            [120.138872, 30.241532],
+            [120.139132, 30.240577],
+            [120.139392, 30.239670],
+            [120.139484, 30.239366],  // 望山桥
+            [120.139492, 30.239310],
+            [120.139609, 30.238802],
+            [120.139735, 30.238368],
+            [120.139774, 30.238212],
+            [120.139870, 30.237908],
+            [120.140030, 30.237348],
+            [120.140234, 30.236671],
+            [120.140282, 30.236528],
+            [120.140365, 30.236285],
+            [120.140473, 30.235981],
+            [120.140599, 30.235634],
+            [120.140660, 30.235456],
+            [120.140716, 30.235295],
+            [120.140838, 30.235043],
+            [120.140946, 30.234826],
+            [120.141068, 30.234614],  // 锁澜桥
+            [120.141202, 30.234375],
+            [120.141267, 30.234258],
+            [120.141536, 30.233793],
+            [120.141871, 30.233234],
+            [120.142023, 30.232964],
+            [120.142174, 30.232704],
+            [120.142556, 30.232079],
+            [120.142682, 30.231871]   // 花港观鱼码头
+        ];
+
+        /* 第二段（乘船，岛上为陆路）：
+           花港码头 →(船) 三潭印月西码头 →(岛上步行，穿过景点) 北码头
+                   →(船) 湖心亭南岸 →(岛上步行，穿过景点) 北岸 →(船) 中山公园码头 */
+        var boatLeg1 = [
+            [120.142682, 30.231871],  // 花港码头
+            [120.143050, 30.232650],
+            [120.143300, 30.233800],
+            [120.143480, 30.235000],
+            [120.143580, 30.236200],
+            [120.143680, 30.237500],
+            [120.143800, 30.238560]   // 三潭印月西码头
+        ];
+        var islandPath1 = [
+            [120.143800, 30.238560],  // 上岸
+            [120.144400, 30.238700],
+            [120.145000, 30.238800],
+            [120.145369, 30.238845],  // 三潭印月（景点圆点）
+            [120.145150, 30.239350],
+            [120.144970, 30.239840]   // 北侧码头
+        ];
+        var boatLeg2 = [
+            [120.144970, 30.239840],
+            [120.144700, 30.240900],
+            [120.144400, 30.242000],
+            [120.144250, 30.243200],
+            [120.144200, 30.244400],
+            [120.144290, 30.245660]   // 湖心亭南岸
+        ];
+        var islandPath2 = [
+            [120.144290, 30.245660],  // 上岸
+            [120.144490, 30.246180],  // 湖心亭（景点圆点）
+            [120.144420, 30.246590]   // 北岸码头
+        ];
+        var boatLeg3 = [
+            [120.144420, 30.246590],
+            [120.144160, 30.247400],
+            [120.143860, 30.248300],
+            [120.143560, 30.249200],
+            [120.143300, 30.249900],
+            [120.143012, 30.250286]   // 中山公园码头
+        ];
+
+        /* 第三段（徒步）：中山公园码头 → 平湖秋月 → 断桥残雪 */
+        var walkPath2 = [
+            [120.143012, 30.250286],  // 中山公园码头
+            [120.143312, 30.250326],
+            [120.143763, 30.250417],
+            [120.144110, 30.250543],
+            [120.144249, 30.250638],
+            [120.144470, 30.250838],
+            [120.144826, 30.251189],
+            [120.144978, 30.251341],
+            [120.145139, 30.251484],
+            [120.145326, 30.251658],
+            [120.145430, 30.251775],
+            [120.145473, 30.251836],
+            [120.145603, 30.251966],
+            [120.145768, 30.252122],
+            [120.145986, 30.252256],
+            [120.146107, 30.252266],  // 平湖秋月
+            [120.146159, 30.252309],
+            [120.146493, 30.252561],
+            [120.146784, 30.252760],
+            [120.146984, 30.252912],
+            [120.147153, 30.253069],
+            [120.147374, 30.253329],
+            [120.147478, 30.253455],
+            [120.147804, 30.253854],
+            [120.147882, 30.253976],
+            [120.147964, 30.254097],
+            [120.147943, 30.254232],
+            [120.148707, 30.255135],  // 锦带桥
+            [120.149045, 30.255564],
+            [120.149162, 30.255703],
+            [120.149262, 30.255820],
+            [120.149588, 30.256215],
+            [120.149696, 30.256345],
+            [120.149865, 30.256549],
+            [120.150043, 30.256753],
+            [120.150139, 30.256866],
+            [120.150265, 30.257005],
+            [120.150477, 30.257248],
+            [120.150768, 30.257574],
+            [120.151332, 30.258186],
+            [120.151363, 30.258164]   // 断桥残雪
+        ];
+
+        /* ---------------- 三段路线的元信息 ---------------- */
+        var routeDefs = [
+            {
+                key: 'walk1',
+                title: '第一段 · 苏堤徒步',
+                mode: '徒步',
+                badge: 'walk',
+                parts: [{ path: walkPath1, style: 'solid', weight: 6 }],
+                desc: '从曲院风荷出园向西到杨公堤口（向左），沿杨公堤南行（向下），再折向东穿过曲院风荷、跨玉带桥回到苏堤（向右）；随后沿苏堤南行，经压堤、望山、锁澜、映波四桥，抵达花港观鱼码头。',
+                stops: [
+                    { n: '曲院风荷', t: '起点' },
+                    { n: '苏堤春晓（压堤桥）' },
+                    { n: '望山桥' },
+                    { n: '锁澜桥' },
+                    { n: '花港观鱼码头', t: '上岸换乘' }
+                ]
+            },
+            {
+                key: 'boat',
+                title: '第二段 · 西湖游船',
+                mode: '乘船',
+                badge: 'boat',
+                parts: [
+                    { path: boatLeg1, style: 'dashed', weight: 5 },
+                    { path: islandPath1, style: 'solid', weight: 5 },
+                    { path: boatLeg2, style: 'dashed', weight: 5 },
+                    { path: islandPath2, style: 'solid', weight: 5 },
+                    { path: boatLeg3, style: 'dashed', weight: 5 }
+                ],
+                desc: '花港码头上船，穿过西里湖抵达三潭印月西码头；上岸沿环岛步道穿过景点，看三座石塔后再从北侧码头登船；继续北上停靠湖心亭，穿岛而过赏“湖心平眺”，最后乘船至孤山南麓的中山公园码头上岸。岛上的两小段为步行，其余为船行。',
+                stops: [
+                    { n: '花港观鱼码头', t: '上船' },
+                    { n: '三潭印月', t: '上岛步行' },
+                    { n: '湖心亭', t: '上岛步行' },
+                    { n: '中山公园码头', t: '上岸' }
+                ]
+            },
+            {
+                key: 'walk2',
+                title: '第三段 · 孤山与白堤徒步',
+                mode: '徒步',
+                badge: 'walk',
+                parts: [{ path: walkPath2, style: 'solid', weight: 6 }],
+                desc: '从中山西湖码头上岸，沿孤山路东行，经楼外楼、浙江省博物馆，抵达白堤西端的平湖秋月；随后沿湖岸东行、跨锦带桥，湖面在此格外开阔，再往前便抵达终点断桥残雪。',
+                stops: [
+                    { n: '中山公园码头', t: '起点' },
+                    { n: '楼外楼' },
+                    { n: '平湖秋月' },
+                    { n: '锦带桥' },
+                    { n: '断桥残雪', t: '终点' }
+                ]
+            }
+        ];
+
+        /* ---------------- 全程总介绍 ---------------- */
+        var overview = {
+            title: '西湖水陆联游 · 全程导览',
+            mode: '徒步 + 乘船',
+            badge: 'mix',
+            stopsTitle: '行程分段',
+            desc: '曲院风荷 → 断桥残雪，全程约 6.8 公里，分三段：先沿苏堤徒步南下至花港码头，再乘船经三潭印月、湖心亭北上，最后在孤山码头上岸，经平湖秋月走到断桥残雪。点击地图上的任意一段路线或景点圆点，可查看该段或该景点的详细介绍；点击地图空白处回到本页。',
+            stops: [
+                { n: '第一段 徒步 · 曲院风荷 → 花港码头' },
+                { n: '第二段 乘船 · 三潭印月 · 湖心亭' },
+                { n: '第三段 徒步 · 中山公园码头 → 断桥残雪' }
+            ]
+        };
+
+        /* ---------------- 桌面端尺寸自适应 ----------------
+           线宽是 canvas 参数，CSS 管不到，这里按窗口宽度换算一个比例 */
+        var UI = 1;
+        function uiScale() {
+            var w = window.innerWidth, h = window.innerHeight;
+            var k = w / 1440;
+            if (h < 760) k = Math.min(k, 1.02);      // 矮屏别把线画太粗
+            return Math.min(1.45, Math.max(0.9, k));
+        }
+
+        /* ---------------- 初始化地图 ---------------- */
+        function initMap() {
+            map = new AMap.Map('container', {
+                zoom: 14,
+                center: [120.1420, 30.2450],
+                viewMode: '2D',
+                resizeEnable: false,                    // 不让高德在每次 window.resize 时重排画布（移动端地址栏伸缩会引发重绘闪白）
+                features: ['bg', 'road', 'point'],      // 不加载楼块图层，缩放更轻快
+                showLabel: true,
+                dragEnable: true,
+                zoomEnable: true,
+                jogEnable: false,
+                rotateEnable: false,
+                pitchEnable: false
+            });
+
+            UI = uiScale();
+
+            // 按 routeDefs 绘制，每段可包含多条折线（水路 + 岛上步行）
+            routeDefs.forEach(function (def) {
+                def.lines = def.parts.map(function (part) {
+                    var line = new AMap.Polyline({
+                        path: part.path,
+                        strokeColor: part.style === 'dashed' ? WATER_COLOR : LAND_COLOR,
+                        strokeWeight: Math.round(part.weight * UI),
+                        strokeStyle: part.style,
+                        strokeOpacity: 1,
+                        showDir: true,
+                        dirColor: "#ffffff",
+                        cursor: 'pointer',
+                        lineJoin: 'round',
+                        smooth: false,
+                        zIndex: part.style === 'dashed' ? 51 : 50
+                    });
+                    line.__baseColor = part.style === 'dashed' ? WATER_COLOR : LAND_COLOR;
+                    line.__baseWeight = Math.round(part.weight * UI);
+                    line.__weight0 = part.weight;        // 原始设计宽度，缩放时按它重算
+                    map.add(line);
+
+                    line.on('click', function () {
+                        lastClickTime = new Date().getTime();
+                        showSegment(def);
+                    });
+
+                    // 透明热区：细线不好点，加一条更宽的不可见折线承接点击
+                    var hit = new AMap.Polyline({
+                        path: part.path,
+                        strokeColor: '#ffffff',
+                        strokeWeight: Math.round(26 * UI),
+                        strokeOpacity: 0.01,
+                        cursor: 'pointer',
+                        zIndex: 45
+                    });
+                    hit.on('click', function () {
+                        lastClickTime = new Date().getTime();
+                        showSegment(def);
+                    });
+                    map.add(hit);
+
+                    return line;
+                });
+                def.length = pathLength(def.parts);
+                segments.push(def);
+            });
+
+            // 景点标记
+            locations.forEach(function (loc) {
+                var dotDiv = document.createElement('div');
+                dotDiv.className = 'custom-dot';
+                if (loc.type === 'start') dotDiv.classList.add('start-dot');
+                if (loc.type === 'end') dotDiv.classList.add('end-dot');
+                if (loc.type === 'dock') dotDiv.classList.add('dock-dot');
+
+                var marker = new AMap.Marker({
+                    position: loc.position,
+                    content: dotDiv,
+                    offset: new AMap.Pixel(0, 0),
+                    extData: loc,
+                    zIndex: 100
+                });
+
+                marker.on('click', function (e) {
+                    lastClickTime = new Date().getTime();
+                    var data = e.target.getExtData();
+                    resetHighlight();
+                    dotDiv.classList.add('active');
+                    dimAllLines();
+                    map.setZoomAndCenter(16, data.position, false, 500);
+                    renderPanel({ title: data.name, desc: data.desc });
+                });
+
+                allMarkers.push({ marker: marker, div: dotDiv });
+                map.add(marker);
+            });
+
+            // 点击地图空白处：收起面板与菜单
+            map.on('click', function () {
+                if (new Date().getTime() - lastClickTime < 300) return;
+                closeMenu();
+                closePanel();
+                resetHighlight();
+            });
+
+            bindMenu();
+            fitRoute();       // 初始只把整条路线摆进视野，不弹面板
+
+            // 窗口尺寸变化：只重算线宽等尺寸；
+            // 关键：不在 resize 里重新取景，否则移动端双指放大（浏览器视口变化）会把地图拽回原位
+            var resizeTimer = null;
+            var wasPortrait = window.innerHeight >= window.innerWidth;
+            window.addEventListener('resize', function () {
+                clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(function () {
+                    if (map && map.resize) map.resize();   // 手动同步画布尺寸，保持中心不跳
+                    applyUiScale();
+                    var isPortrait = window.innerHeight >= window.innerWidth;
+                    if (isPortrait !== wasPortrait) {   // 仅横竖屏切换时重新取景
+                        wasPortrait = isPortrait;
+                        fitRoute();
+                    }
+                }, 240);
+            });
+        }
+
+        /* ---------------- 尺寸自适应 ---------------- */
+        function applyUiScale() {
+            UI = uiScale();
+            var activeSeg = null;
+            segments.forEach(function (seg) {
+                seg.lines.forEach(function (line) {
+                    line.__baseWeight = Math.round(line.__weight0 * UI);
+                    line.setOptions({ strokeWeight: line.__baseWeight, strokeOpacity: 1 });
+                });
+            });
+            // 若当前正高亮某段，重新套用高亮样式
+            segments.forEach(function (seg) { if (seg.__active) activeSeg = seg; });
+            if (activeSeg) showSegment(activeSeg);
+        }
+
+        function fitRoute() {
+            var box = document.getElementById('info-panel');
+            var open = box.classList.contains('show');
+            var W = map.getSize().width, H = map.getSize().height;
+            var padTop, padBottom, padLeft, padRight;
+
+            if (W < 768) {
+                padTop = open ? Math.min(box.offsetTop + box.offsetHeight + 14, H * 0.70) : 56;
+                padBottom = 40; padLeft = 26; padRight = 26;
+            } else {
+                padTop = Math.round(H * 0.07);
+                padBottom = 60; padLeft = 60;
+                padRight = open ? Math.round(box.offsetWidth + 60) : 80;
+            }
+
+            var availW = Math.max(120, W - padLeft - padRight);
+            var availH = Math.max(120, H - padTop - padBottom);
+
+            // 1) 求出所有路线点的经纬度包围盒
+            var bb = null;
+            segments.forEach(function (seg) {
+                seg.lines.forEach(function (line) {
+                    line.getPath().forEach(function (pt) {
+                        var lng = (pt.lng !== undefined) ? pt.lng : pt[0];
+                        var lat = (pt.lat !== undefined) ? pt.lat : pt[1];
+                        if (!bb) bb = { w: lng, e: lng, s: lat, n: lat };
+                        if (lng < bb.w) bb.w = lng;
+                        if (lng > bb.e) bb.e = lng;
+                        if (lat < bb.s) bb.s = lat;
+                        if (lat > bb.n) bb.n = lat;
+                    });
+                });
+            });
+            if (!bb) return;
+
+            // 2) 墨卡托换算，直接算出能装下包围盒的缩放与中心
+            var mx = function (lng) { return (lng + 180) / 360; };
+            var my = function (lat) {
+                var s2 = Math.sin(lat * Math.PI / 180);
+                return 0.5 - Math.log((1 + s2) / (1 - s2)) / (4 * Math.PI);
+            };
+            var w0 = mx(bb.e) - mx(bb.w);
+            var h0 = my(bb.s) - my(bb.n);
+            var z = Math.min(Math.log(availW / (256 * w0)) / Math.LN2,
+                             Math.log(availH / (256 * h0)) / Math.LN2);
+            z = Math.max(3, Math.min(18, Math.floor(z * 100) / 100));
+
+            var world = 256 * Math.pow(2, z);
+            var cx = (mx(bb.e) + mx(bb.w)) / 2 - (padLeft - padRight) / (2 * world);
+            var cy = (my(bb.s) + my(bb.n)) / 2 - (padTop - padBottom) / (2 * world);
+
+            var lng = cx * 360 - 180;
+            var lat = (2 * Math.atan(Math.exp((0.5 - cy) * 2 * Math.PI)) - Math.PI / 2) * 180 / Math.PI;
+
+            map.setZoomAndCenter(z, [lng, lat], false, 420);
+        }
+
+        /* ---------------- 右上角路线菜单 ---------------- */
+        function bindMenu() {
+            var root = document.getElementById('route-menu');
+            var btn = document.getElementById('menu-btn');
+
+            btn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                var opened = root.classList.toggle('open');
+                btn.setAttribute('aria-expanded', opened ? 'true' : 'false');
+            });
+
+            document.getElementById('menu-item-main').addEventListener('click', function (e) {
+                e.stopPropagation();
+                closeMenu();
+                showOverview();     // 导览介绍下拉出来
+                fitRoute();         // 地图移到该路线中心并按合适比例缩放
+            });
+
+            document.addEventListener('click', function (e) {
+                if (!root.contains(e.target)) closeMenu();
+            });
+        }
+
+        function closeMenu() {
+            var root = document.getElementById('route-menu');
+            root.classList.remove('open');
+            var btn = document.getElementById('menu-btn');
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+        }
+
+        /* ---------------- 长度计算 ---------------- */
+        function pathLength(parts) {
+            var R = 6371000, total = 0;
+            parts.forEach(function (part) {
+                var p = part.path;
+                for (var i = 1; i < p.length; i++) {
+                    var a = p[i - 1], b = p[i];
+                    var dLat = (b[1] - a[1]) * Math.PI / 180;
+                    var dLon = (b[0] - a[0]) * Math.PI / 180;
+                    var la1 = a[1] * Math.PI / 180, la2 = b[1] * Math.PI / 180;
+                    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                            Math.cos(la1) * Math.cos(la2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                    total += 2 * R * Math.asin(Math.sqrt(h));
+                }
+            });
+            return total;
+        }
+
+        function fmtKm(m) {
+            return m >= 1000 ? (m / 1000).toFixed(1) + ' 公里' : Math.round(m / 10) * 10 + ' 米';
+        }
+
+        /* ---------------- 交互状态 ---------------- */
+        function dimAllLines() {
+            segments.forEach(function (seg) {
+                seg.lines.forEach(function (line) {
+                    line.setOptions({ strokeColor: line.__baseColor, strokeWeight: 4, strokeOpacity: 0.25 });
+                });
+            });
+        }
+
+        function showSegment(def) {
+            resetHighlight();
+            segments.forEach(function (seg) { seg.__active = (seg === def); });
+            segments.forEach(function (seg) {
+                seg.lines.forEach(function (line) {
+                    if (seg === def) {
+                        line.setOptions({
+                            strokeColor: ACTIVE_COLOR,
+                            strokeWeight: line.__baseWeight + 3,
+                            strokeOpacity: 1
+                        });
+                    } else {
+                        line.setOptions({ strokeColor: line.__baseColor, strokeWeight: 4, strokeOpacity: 0.25 });
+                    }
+                });
+            });
+            renderPanel({
+                title: def.title,
+                badge: def.mode,
+                badgeClass: def.badge,
+                stat: '路线长度 ' + fmtKm(def.length),
+                desc: def.desc,
+                stops: def.stops
+            });
+        }
+
+        function showOverview() {
+            resetHighlight();
+            renderPanel({
+                title: overview.title,
+                badge: overview.mode,
+                badgeClass: overview.badge,
+                stat: '全程约 6.8 公里 · 徒步 4.6 公里 / 乘船 2.2 公里',
+                desc: overview.desc,
+                stops: overview.stops,
+                stopsTitle: overview.stopsTitle
+            });
+        }
+
+        function resetHighlight() {
+            segments.forEach(function (seg) { seg.__active = false; });
+            segments.forEach(function (seg) {
+                seg.lines.forEach(function (line) {
+                    line.setOptions({ strokeColor: line.__baseColor, strokeWeight: line.__baseWeight, strokeOpacity: 1 });
+                });
+            });
+            allMarkers.forEach(function (item) {
+                item.div.classList.remove('active');
+            });
+        }
+
+        /* ---------------- 面板渲染 ---------------- */
+        function renderPanel(data) {
+            document.getElementById('panel-title').innerText = data.title;
+
+            var meta = document.getElementById('panel-meta');
+            if (data.badge) {
+                meta.innerHTML = '<span class="badge ' + (data.badgeClass || 'walk') + '">' + data.badge + '</span>' +
+                                 (data.stat ? '<span class="stat">' + data.stat + '</span>' : '');
+                meta.style.display = 'flex';
+            } else {
+                meta.innerHTML = '';
+                meta.style.display = 'none';
+            }
+
+            document.getElementById('panel-desc').innerText = data.desc;
+
+            var stops = document.getElementById('panel-stops');
+            if (data.stops && data.stops.length) {
+                var html = '<h3>' + (data.stopsTitle || '途经景点') + '</h3><ol>';
+                data.stops.forEach(function (s) {
+                    html += '<li>' + s.n + (s.t ? '<em>' + s.t + '</em>' : '') + '</li>';
+                });
+                html += '</ol>';
+                stops.innerHTML = html;
+                stops.style.display = 'block';
+            } else {
+                stops.innerHTML = '';
+                stops.style.display = 'none';
+            }
+
+            document.getElementById('info-panel').classList.add('show');
+            document.getElementById('info-panel').scrollTop = 0;
+        }
+
+        function closePanel() {
+            document.getElementById('info-panel').classList.remove('show');
+        }
+    </script>
+</body>
+</html>
